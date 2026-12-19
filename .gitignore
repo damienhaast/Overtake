@@ -3,3 +3,4 @@ deploy/
 backups/
 .wrangler/
 .dev.vars
+server/dist/
