@@ -1,0 +1,22 @@
+# Cloudflare Pages / Netlify: caching-regels
+# JS/CSS in /assets hebben een hash in de naam → mogen voor altijd gecachet worden.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Grote modellen: een dag cachen, daarna opnieuw controleren.
+/models/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# HDRI-foto's (lucht en reflecties): een week cachen.
+/hdri/*
+  Cache-Control: public, max-age=604800
+
+/index.html
+  Cache-Control: no-cache
+
+# Service worker: altijd de nieuwste versie ophalen.
+/sw.js
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Cache-Control: no-cache

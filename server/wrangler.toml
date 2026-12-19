@@ -1,0 +1,14 @@
+# Overtake-lobbyserver. Lokaal: `npm run dev` (ws://localhost:8787). Online: `npm run deploy`
+# (eenmalig `npx wrangler login`); zet daarna de URL in VITE_MP_URL bij het bouwen van de game.
+name = "overtake-lobby"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+# SQLite-Durable Objects: ook beschikbaar in het gratis Workers-abonnement.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Lobby"]
