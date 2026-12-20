@@ -1,6 +1,6 @@
 import { DEFAULT_GRAPHICS, PRESETS, matchPreset, type GraphicsSettings, type PresetName } from '../render/graphicsSettings';
 import { CONTROLS, TOUCH_CONTROLS } from '../input/input';
-import { fullscreen } from './fullscreen';
+import { icon } from './html';
 
 type Key = keyof GraphicsSettings;
 /** Alleen bruikbaar als deze schakelaar aan (of met `!` uit) staat; bij een lijst alle voorwaarden. */
@@ -297,7 +297,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text 
 export class SettingsMenu {
   private readonly style: HTMLStyleElement;
   private readonly button: HTMLButtonElement;
-  /** Balk rechtsboven (volledig scherm, Menu); de touchbediening zet er haar knoppen vooraan in. */
+  /** Balk rechtsboven (Menu); de touchbediening zet er haar knoppen vooraan in. */
   readonly toolbar: HTMLDivElement;
   private readonly overlay: HTMLDivElement;
   private readonly presetButtons = new Map<PresetName, HTMLButtonElement>();
@@ -325,23 +325,9 @@ export class SettingsMenu {
     this.button.setAttribute('aria-haspopup', 'dialog');
     this.button.addEventListener('click', () => this.toggle(), { signal });
 
-    // Knoppenbalk rechtsboven: [extra knoppen (touch)] [volledig scherm] [Menu]
+    // Knoppenbalk rechtsboven: [extra knoppen] [Menu]
     this.toolbar = el('div', 'toolbar');
-    const fs = el('button', 'settings-button icon');
-    fs.type = 'button';
-    fs.hidden = !fullscreen.supported;
-    const syncFs = () => {
-      fs.textContent = fullscreen.active ? '✕' : '⛶';
-      fs.setAttribute('aria-label', fullscreen.active ? 'Volledig scherm verlaten' : 'Volledig scherm');
-      fs.title = fs.getAttribute('aria-label')!;
-    };
-    syncFs();
-    fs.addEventListener('click', () => {
-      void fullscreen.toggle();
-      fs.blur();
-    }, { signal });
-    fullscreen.onChange(syncFs, signal);
-    this.toolbar.append(fs, this.button);
+    this.toolbar.append(this.button);
 
     this.overlay = el('div', 'settings');
     this.overlay.hidden = true;
@@ -357,7 +343,8 @@ export class SettingsMenu {
     const header = el('div', 'settings__header');
     const title = el('h2', '', 'Menu');
     title.id = 'settings-title';
-    const close = el('button', 'settings__close', '✕');
+    const close = el('button', 'settings__close');
+    close.innerHTML = icon('cross');
     close.type = 'button';
     close.setAttribute('aria-label', 'Sluiten');
     close.addEventListener('click', () => this.close(), { signal });

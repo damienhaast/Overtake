@@ -1,10 +1,12 @@
 import type { InputManager } from '../input/input';
+import { icon } from './html';
 
 /**
  * Schermknoppen voor telefoon en tablet (liggend):
  *  - linksonder: sturen ◀ ▶ (één vlak: je kunt van links naar rechts schuiven zonder los te laten)
- *  - rechtsonder: REM en GAS, met daarboven − / + (schakelen) en DRS
- *  - linksboven: camera, reset en automaat/handmatig
+ *  - rechtsonder: REM en GAS, met daarboven DRS
+ *  - rechtsboven, in de knoppenbalk: reset
+ * Schakelen gaat op een touchscreen altijd automatisch (main.ts).
  * Elke knop zet dezelfde toetscode als het toetsenbord (InputManager.setTouch), dus sturen, gas en
  * remmen lopen via dezelfde afvlakking als de toetsen. Meerdere vingers tegelijk werken (pointer events).
  *
@@ -31,8 +33,6 @@ const CSS = `
 .tc__gas { width: calc(var(--s) * 0.95); height: calc(var(--s) * 1.45); border-radius: 16px; }
 .tc__brake.down { background: #ff3b30; border-color: #ff3b30; color: #fff; }
 .tc__gas.down { background: #3ddc84; border-color: #3ddc84; }
-.tc__top { position: absolute; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); display: flex; gap: 10px; }
-.tc__top button { min-width: 44px; height: 40px; padding: 0 10px; border-radius: 12px; border: 0; background: #000000a0; font-size: 11px; }
 .tc__rotate { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); display: none; padding: 12px 16px; border-radius: 10px;
   background: #000000c0; color: #fff; font: 600 14px/1.3 system-ui, sans-serif; text-align: center; }
 @media (orientation: portrait) { .tc__rotate { display: block; } }
@@ -44,8 +44,9 @@ const CSS = `
 .touch-on .hud__rpm { margin-top: 6px; font-size: 11px; }
 .touch-on .hud__aids { margin-top: 6px; gap: 4px; }
 .touch-on .hud__aid { font-size: 10px; padding: 2px 5px; }
-/* Rondetijden compact onder de knoppen linksboven: tijd, drie sectorbalkjes en je beste ronde. */
-.touch-on .laps { top: calc(max(10px, env(safe-area-inset-top)) + 50px); left: max(10px, env(safe-area-inset-left)); width: 176px; padding: 7px 10px; }
+.touch-on .hud__box { display: none; }
+/* Rondetijden compact linksboven: tijd, drie sectorbalkjes en je beste ronde. */
+.touch-on .laps { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); width: 176px; padding: 7px 10px; }
 .touch-on .laps__head { height: 18px; }
 .touch-on .laps__label { font-size: 9px; }
 .touch-on .laps__delta { font-size: 10px; padding: 2px 5px; }
@@ -73,9 +74,8 @@ type Btn = { el: HTMLButtonElement; code: string };
 export class TouchControls {
   private readonly style: HTMLStyleElement;
   private readonly root: HTMLDivElement;
-  private readonly top: HTMLDivElement;
+  private readonly reset: HTMLButtonElement;
   private readonly drs: HTMLButtonElement;
-  private readonly box: HTMLButtonElement;
   private readonly steerLeft: HTMLButtonElement;
   private readonly steerRight: HTMLButtonElement;
   /** Vingers op het stuurvlak: pointerId → kant. */
@@ -84,7 +84,7 @@ export class TouchControls {
   private readonly listeners = new AbortController();
   private shown = false;
 
-  constructor(parent: HTMLElement, private readonly input: InputManager, canVibrate: () => boolean = () => true) {
+  constructor(parent: HTMLElement, toolbar: HTMLElement, private readonly input: InputManager, canVibrate: () => boolean = () => true) {
     const { signal } = this.listeners;
     this.style = document.createElement('style');
     this.style.textContent = CSS;
@@ -94,11 +94,9 @@ export class TouchControls {
     this.root.className = 'tc';
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="tc__steer" aria-label="Sturen"><button type="button" aria-label="Links">◀</button><button type="button" aria-label="Rechts">▶</button></div>
+      <div class="tc__steer" aria-label="Sturen"><button type="button" aria-label="Links">${icon('angle-left')}</button><button type="button" aria-label="Rechts">${icon('angle-right')}</button></div>
       <div class="tc__right">
         <div class="tc__small">
-          <button type="button" data-code="KeyQ" aria-label="Terugschakelen">−</button>
-          <button type="button" data-code="KeyE" aria-label="Opschakelen">+</button>
           <button type="button" data-code="KeyX" class="tc__drs" style="font-size:11px">DRS</button>
         </div>
         <div class="tc__pedals">
@@ -107,22 +105,23 @@ export class TouchControls {
         </div>
       </div>
       <div class="tc__rotate">Draai je telefoon een kwartslag<br>voor de beste weergave</div>`;
-    this.top = document.createElement('div');
-    this.top.className = 'tc__top';
-    this.top.innerHTML = `
-      <button type="button" data-code="KeyR" aria-label="Auto resetten">RESET</button>
-      <button type="button" data-code="KeyG" class="tc__box" aria-label="Automaat of handmatig">AUTO</button>`;
-    this.root.appendChild(this.top);
+    this.reset = document.createElement('button');
+    this.reset.type = 'button';
+    this.reset.className = 'settings-button';
+    this.reset.dataset.code = 'KeyR';
+    this.reset.textContent = 'Reset';
+    this.reset.title = 'Auto resetten';
+    this.reset.hidden = true;
+    toolbar.prepend(this.reset);
     parent.appendChild(this.root);
 
     const q = <T extends HTMLElement>(sel: string) => this.root.querySelector<T>(sel)!;
     this.drs = q('.tc__drs');
-    this.box = q('.tc__box');
     const steer = q<HTMLDivElement>('.tc__steer');
     [this.steerLeft, this.steerRight] = Array.from(steer.querySelectorAll('button'));
 
     // ---- Knoppen die je vasthoudt (gas, rem) of aantikt (de rest): allemaal hetzelfde ----
-    for (const el of this.root.querySelectorAll<HTMLButtonElement>('button[data-code]')) {
+    for (const el of [...this.root.querySelectorAll<HTMLButtonElement>('button[data-code]'), this.reset]) {
       const b: Btn = { el, code: el.dataset.code! };
       this.held.push(b);
       el.addEventListener('pointerdown', (e) => {
@@ -176,13 +175,16 @@ export class TouchControls {
     document.addEventListener('visibilitychange', () => document.hidden && this.releaseAll(), { signal });
   }
 
-  /** Eén keer per frame: verbergen zodra een controller gebruikt wordt; DRS- en AUTO-knop bijwerken. */
-  update(device: InputManager['device'], drsOpen: boolean, automatic: boolean) {
+  /** Wordt er met de schermknoppen gereden? */
+  get active() {
+    return this.shown;
+  }
+
+  /** Eén keer per frame: verbergen zodra een controller gebruikt wordt; DRS-knop bijwerken. */
+  update(device: InputManager['device'], drsOpen: boolean) {
     if (device === 'gamepad' && this.shown) this.show(false);
     if (!this.shown) return;
     this.drs.classList.toggle('on', drsOpen);
-    const label = automatic ? 'AUTO' : 'MAN';
-    if (this.box.textContent !== label) this.box.textContent = label;
   }
 
   /** Alle knoppen los (menu open, app naar de achtergrond). */
@@ -197,6 +199,7 @@ export class TouchControls {
     this.listeners.abort();
     this.releaseAll();
     this.root.remove();
+    this.reset.remove();
     this.style.remove();
     document.documentElement.classList.remove('touch-on');
   }
@@ -205,6 +208,7 @@ export class TouchControls {
     if (v === this.shown) return;
     this.shown = v;
     this.root.hidden = !v;
+    this.reset.hidden = !v;
     document.documentElement.classList.toggle('touch-on', v);
     if (!v) this.releaseAll();
   }

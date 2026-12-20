@@ -1,7 +1,7 @@
 import { cleanLobbyCode, newLobbyCode, type Multiplayer } from '../net/multiplayer';
 import { MULTIPLAYER } from '../config';
 import { canInstall, installApp, onInstallChange } from './install';
-import { esc } from './html';
+import { esc, icon } from './html';
 
 /**
  * Homescherm. Verschijnt vóór er iets geladen is (circuit en auto laden pas na de keuze), en tijdens
@@ -158,7 +158,7 @@ export class HomeScreen {
     this.homeButton = document.createElement('button');
     this.homeButton.type = 'button';
     this.homeButton.className = 'settings-button icon';
-    this.homeButton.textContent = '⌂';
+    this.homeButton.innerHTML = icon('home');
     this.homeButton.title = 'Homescherm';
     this.homeButton.setAttribute('aria-label', 'Homescherm');
     this.homeButton.addEventListener('click', () => this.open(opts.net?.lobby ? 'lobby' : 'home'), { signal: this.listeners.signal });
@@ -285,7 +285,7 @@ export class HomeScreen {
     const panel = div('home__panel');
     panel.innerHTML = `
       <div class="home__card">
-        <div class="home__head"><button type="button" class="home__btn back" data-act="back">← Terug</button><h2 class="home__title">Multiplayer</h2></div>
+        <div class="home__head"><button type="button" class="home__btn back" data-act="back">${icon('arrow-left')} Terug</button><h2 class="home__title">Multiplayer</h2></div>
         <label class="home__field"><span class="home__label">Jouw naam</span>
           <input class="home__input" data-name maxlength="20" placeholder="Naam" autocomplete="nickname" value="${esc(net.name)}" ${code ? '' : 'data-focus'}></label>
         <button type="button" class="home__btn primary wide" data-act="create">Nieuwe lobby maken</button>
@@ -335,7 +335,7 @@ export class HomeScreen {
     panel.innerHTML = `
       <div class="home__card">
         <div class="home__head"><h2 class="home__title">Lobby</h2></div>
-        <div class="home__code"><b>${esc(net.lobby ?? '')}</b><button type="button" class="home__btn" data-act="copy">${this.copied > performance.now() ? 'Gekopieerd ✓' : 'Link kopiëren'}</button></div>
+        <div class="home__code"><b>${esc(net.lobby ?? '')}</b><button type="button" class="home__btn" data-act="copy">${this.copied > performance.now() ? `${icon('check')} Gekopieerd` : 'Link kopiëren'}</button></div>
         <div class="home__status ${net.status}"><span class="home__dot"></span>${esc(status)}</div>
         <div class="home__field"><span class="home__label">Spelers (${net.online ? others.length + 1 : '–'}/${MULTIPLAYER.maxPlayers})</span><ul class="home__players">${players}</ul></div>
         <div class="home__hint">Deel de link of de code: wie meedoet verschijnt op de baan. Eerst rijdt iedereen vrij;

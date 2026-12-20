@@ -39,11 +39,12 @@ export const CONTROLS: Control[] = [
 
 /** Bediening op een touchscreen (voor het overzicht in het menu; zie ui/touchControls.ts). */
 export const TOUCH_CONTROLS: [label: string, how: string][] = [
-  ['Sturen', '◀ / ▶ linksonder'],
+  ['Sturen', 'Pijlknoppen linksonder'],
   ['Gas / remmen', 'GAS / REM rechtsonder'],
-  ['Schakelen (handmatig)', '+ / − boven gas en rem'],
-  ['Reset / automaat', 'Knoppen linksboven'],
-  ['Volledig scherm', '⛶ rechtsboven'],
+  ['Achteruit', 'REM vasthouden als je stilstaat'],
+  ['Schakelen', 'Altijd automatisch'],
+  ['DRS', 'Boven gas en rem'],
+  ['Reset', 'Knop rechtsboven'],
 ];
 
 const GAMEPAD_DEADZONE = 0.12;
@@ -76,9 +77,15 @@ function approach(cur: number, target: number, rateUp: number, rateDown: number,
   return Math.abs(d) <= step ? target : cur + Math.sign(d) * step;
 }
 
+/** Eerste aangesloten controller met de standaardindeling. */
+export function connectedPad(): Gamepad | null {
+  for (const p of navigator.getGamepads?.() ?? []) if (p?.connected && p.mapping === 'standard') return p;
+  return null;
+}
+
 export class InputManager {
   readonly state: DriverInput = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
-  /** Laatst actieve apparaat (toetsenbord of controller). */
+  /** Laatst actieve apparaat (toetsenbord, controller of touch). */
   device: 'keyboard' | 'gamepad' | 'touch' = 'keyboard';
 
   /** Rondkijken: rechter joystick (x: -1 links..1 rechts, y: -1 omhoog..1 omlaag) en achteruitkijken. */
@@ -152,8 +159,7 @@ export class InputManager {
 
   /** Start / Options op de controller ingedrukt (ook als het spel gepauzeerd is)? */
   pollMenuButton() {
-    const gp = Array.from(navigator.getGamepads?.() ?? []).find((p): p is Gamepad => !!p && p.connected);
-    const down = !!gp?.buttons[9]?.pressed;
+    const down = !!connectedPad()?.buttons[9]?.pressed;
     const pressed = down && !this.menuButtonPrev;
     this.menuButtonPrev = down;
     return pressed;
@@ -192,8 +198,7 @@ export class InputManager {
   }
 
   private readGamepad(): { input: DriverInput; active: boolean } | null {
-    const pads = navigator.getGamepads?.() ?? [];
-    const gp = Array.from(pads).find((p): p is Gamepad => !!p && p.connected);
+    const gp = connectedPad();
     if (!gp) return null;
     const steer = deadzone(gp.axes[0] ?? 0, GAMEPAD_DEADZONE);
     // Standard mapping: button 7 = RT (gas), 6 = LT (rem), 1 = B / rondje (handrem)

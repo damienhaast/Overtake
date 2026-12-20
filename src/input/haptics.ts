@@ -1,4 +1,5 @@
 import type { VehicleState } from '../physics/vehicle';
+import { connectedPad } from './input';
 import { ENGINE, TIRES } from '../config';
 
 /**
@@ -281,11 +282,6 @@ export class Haptics {
 function loadStrength() {
   const v = Number(localStorage.getItem(STORE_KEY));
   return localStorage.getItem(STORE_KEY) !== null && Number.isFinite(v) ? clamp01(v) : 0.75;
-}
-
-function connectedPad(): Gamepad | null {
-  for (const p of navigator.getGamepads?.() ?? []) if (p?.connected) return p;
-  return null;
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));

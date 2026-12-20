@@ -29,6 +29,7 @@ export interface WheelState {
   /** Ophangpunt in body-space (voor debug-rays). */
   attach: [number, number, number];
   suspensionLength: number;
+  /** + = doorspinnen, - = blokkeren. */
   longSlip: number;
   latSlip: number;
   /** Omtreksnelheid van het wiel (rad/s × straal), m/s. Positief = vooruit rollen. */
@@ -521,8 +522,10 @@ export class VehiclePhysics {
         ws.contactPoint[0] = c.GetX(); ws.contactPoint[1] = c.GetY(); ws.contactPoint[2] = c.GetZ();
       }
       ws.suspensionLength = wheel.GetSuspensionLength();
-      ws.longSlip = wheel.mLongitudinalSlip;
       ws.surfaceSpeed = wheel.GetAngularVelocity() * this.layout[i].radius;
+      // Jolt geeft de slip zonder teken: draait het wiel trager dan de auto rijdt, dan blokkeert het.
+      const slower = (ws.surfaceSpeed - s.forwardSpeed) * (s.forwardSpeed < 0 ? -1 : 1) < 0;
+      ws.longSlip = slower ? -wheel.mLongitudinalSlip : wheel.mLongitudinalSlip;
       ws.latSlip = wheel.mLateralSlip;
       ws.surface = this.surfaceFriction[i] ?? 1;
       ws.load = ws.contact ? wheel.GetSuspensionLambda() * invDt : 0;

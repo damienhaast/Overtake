@@ -155,10 +155,6 @@ export class SharedClock {
   private target = 0;
   private last = 0;
 
-  get synced() {
-    return this.offset !== null;
-  }
-
   /** Antwoord binnen: verstuurd en ontvangen op de eigen klok, `server` op de serverklok (ms). */
   pong(sent: number, received: number, server: number) {
     const rtt = received - sent;

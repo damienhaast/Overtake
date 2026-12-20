@@ -13,11 +13,8 @@ export const ASSETS = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// Circuits. Wisselen met de cijfertoetsen (1, 2…). De GLB's staan op ware grootte (meters) en
-// worden bij het laden gecentreerd. Twee soorten (zie track/track.ts):
-//  - vlak: effen donker wegdek op de grijze grondplaat, start uit het begin van de mesh;
-//  - 3D: hoogte, texturen, curbs, uitloop en talud uit Blender (yas_build.py / yas_textures.py in
-//    het .blend-bestand), met een botsvorm; start/finish uit `overtake_path` in de extras.
+// Circuits. Wisselen met de cijfertoetsen (1, 2…). Geëxporteerd uit Blender op ware grootte
+// (meters), bij het laden gecentreerd; start/finish uit `overtake_path` in de extras (track/track.ts).
 // ---------------------------------------------------------------------------------------------
 export interface CircuitDef {
   id: string;
@@ -102,12 +99,11 @@ export const RACING_LINE = {
 };
 
 export const STAGE = {
-  /** Wegdek en grondplaat (effen kleuren, geen texturen). */
-  roadColor: 0x26282c,
+  /** Kleur van de grond in het omgevingslicht. */
   groundColor: 0x8c8f94,
-  /** Halve grootte van de grondplaat (m); ook de physics-vloer. */
+  /** Halve grootte van de vangvloer (m). */
   groundHalfSize: 4000,
-  /** 3D-circuits: geen zichtbare grondplaat, alleen deze onzichtbare vangvloer (m, onder het circuit). */
+  /** Onzichtbare vangvloer (m, onder het circuit). */
   catchFloorY: -50,
   friction: 1.0,
 };
@@ -460,6 +456,9 @@ export const REVERSE = {
   /** Gas-schaal in de achteruit en maximale achteruitsnelheid. */
   throttleScale: 0.5,
   maxSpeedKmh: 50,
+  /** Schermknoppen: REM zo lang (s) vasthouden onder deze snelheid (m/s) = achteruit. */
+  holdTime: 0.25,
+  stillSpeed: 0.5,
 };
 
 /** Rijhulpen. De echte M4 DTM heeft geen TC of ABS; met toetsenbord (alles-of-niets gas en rem)

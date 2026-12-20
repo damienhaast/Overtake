@@ -34,6 +34,8 @@ export class Car {
   /** Stand van het stuurwiel (-1..1) na rate-limit en afvlakking. */
   steer = 0;
   private steerFiltered = 0;
+  /** Hoe lang REM al bij stilstand wordt vastgehouden (s), zie pedalReverse. */
+  private reverseHold = 0;
   private readonly drivenWheels =
     DIFFERENTIAL.drive === 'rwd' ? [2, 3] : DIFFERENTIAL.drive === 'fwd' ? [0, 1] : [0, 1, 2, 3];
   private static readonly X = new Vector3(1, 0, 0);
@@ -51,6 +53,25 @@ export class Car {
 
   get speedKmh() {
     return this.curr.forwardSpeed * 3.6;
+  }
+
+  /**
+   * Schermknoppen hebben geen schakelknop: REM vasthouden bij stilstand zet hem in de achteruit. Dan is
+   * REM gas achteruit en GAS de rem, tot hij stilstaat; daarna rijdt GAS weer vooruit. Eén keer per
+   * physics-step aanroepen; geeft de input zoals de auto hem krijgt.
+   */
+  pedalReverse(input: DriverInput): DriverInput {
+    const box = this.physics.gearbox;
+    const v = this.curr.forwardSpeed;
+    const still = Math.abs(v) < REVERSE.stillSpeed;
+    if (box.gear === -1) {
+      this.reverseHold = 0;
+      if (input.throttle > 0.05 && v > -REVERSE.stillSpeed) box.requestShift(1);
+      return { ...input, throttle: input.brake, brake: input.throttle };
+    }
+    this.reverseHold = still && input.brake > 0.3 && input.throttle < 0.05 ? this.reverseHold + 1 / PHYSICS_HZ : 0;
+    if (this.reverseHold > REVERSE.holdTime) box.requestShift(-1);
+    return input;
   }
 
   /** Wordt vóór iedere physics-step aangeroepen. */
@@ -127,7 +148,7 @@ export class Car {
     // Snelheidsafhankelijk sturen: de uitslag gaat tot waar de voorbanden hun maximale grip halen.
     const limitDeg = STEERING.limitBase + STEERING.limitSpeedTerm / Math.max(1, v * v);
     const factor = Math.min(1, (limitDeg * Math.PI) / 180 / STEERING.maxSteerAngle);
-    // Stuurwiel: korte afvlakking en een maximale draaisnelheid, voor alle invoerapparaten.
+    // Stuurwiel: korte afvlakking en een maximale draaisnelheid.
     this.steerFiltered += (input.steer - this.steerFiltered) * (1 - Math.exp(-dt / STEERING.smoothing));
     // Richting het midden (of erdoor) mag sneller dan weg van het midden.
     const toCenter = Math.abs(this.steerFiltered) < Math.abs(this.steer) || this.steerFiltered * this.steer < 0;
@@ -160,6 +181,7 @@ export class Car {
   /** Snap (zonder interpolatie), bv. na een reset. */
   snap() {
     this.steer = this.steerFiltered = 0;
+    this.reverseHold = 0;
     this.drsOpen = false;
     this.curr = this.physics.readState(this.curr);
     this.prev = cloneState(this.curr);

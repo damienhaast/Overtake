@@ -97,6 +97,7 @@ async function main() {
   const def = pickCircuit();
   const graphics = loadGraphics();
   const haptics = new Haptics();
+  const input = new InputManager();
 
   // ---- Homescherm vóór het laden: practice of multiplayer, dag of nacht, alle instellingen ----
   // Tot het spel geladen is slaat het menu alleen op; daarna past applyLive alles direct toe.
@@ -158,7 +159,7 @@ async function main() {
   const [visual, world, circuit, hdri] = await Promise.all([
     loadCarVisual(ASSETS.car, ASSETS.wheel),
     PhysicsWorld.create(),
-    loadCircuit(def, STAGE.roadColor),
+    loadCircuit(def),
     hdriUrl
       ? loadHdri(hdriUrl, groundAlbedo).catch((err: unknown) => {
           console.warn('[overtake] HDRI laden mislukt, berekende lucht:', err);
@@ -167,17 +168,12 @@ async function main() {
       : null,
   ]);
 
-  // ---- Wereld: grondplaat (ook de physics-vloer) met het circuit erop ----
-  // Een 3D-circuit heeft zijn eigen botsvorm (wegdek + uitloop): daar geen zichtbare grondplaat,
-  // alleen een onzichtbare vangvloer ver onder het circuit.
+  // ---- Wereld: het circuit met zijn eigen botsvorm, en een onzichtbare vangvloer ver eronder ----
   const roof = createRoofMap(renderer, circuit.root);
   const stage = createStage(renderer, scene, hdri, circuit.root, roof, night);
   scene.add(circuit.root);
-  const groundPlate = scene.getObjectByName('ground');
-  if (groundPlate) groundPlate.visible = !circuit.collision;
-  world.addGround(STAGE.groundHalfSize, STAGE.friction, circuit.collision ? STAGE.catchFloorY : 0);
-  // 3D-circuit (met hoogteverschil): wegdek, uitloop, curbs en talud als statische botsvorm.
-  for (const part of circuit.collision ?? []) world.addStaticMesh(part.vertices, part.indices, STAGE.friction);
+  world.addGround(STAGE.groundHalfSize, STAGE.friction, STAGE.catchFloorY);
+  for (const part of circuit.collision) world.addStaticMesh(part.vertices, part.indices, STAGE.friction);
   const SPAWN = circuit.spawn;
   // Circuitverlichting uit het model (lichtmasten + lampkoppen): 's nachts aan, overdag uit.
   const trackLights = createTrackLights(renderer, scene, circuit.root, visual.root, roof, night);
@@ -186,7 +182,6 @@ async function main() {
   circuit.root.traverse((o) => {
     if ((o as Mesh).isMesh && ['Wegdek', 'Curbs', 'Randlijn'].includes(o.name)) lineSurfaces.push(o as Mesh);
   });
-  if (!lineSurfaces.length) circuit.root.traverse((o) => (o as Mesh).isMesh && o.name !== 'startFinish' && lineSurfaces.push(o as Mesh));
   const racingLine = circuit.timing ? createRacingLine(circuit.timing, lineSurfaces) : null;
   if (racingLine) scene.add(racingLine.object);
 
@@ -242,12 +237,11 @@ async function main() {
   physics.gearbox.automatic = true;
   const car = new Car(physics, visual);
 
-  const input = new InputManager();
   const rig = new CameraRig(camera, renderer.domElement);
   // Vrije camera (P): het spel staat stil, vliegen met WASD + muis.
   const freeCam = new FreeCam(camera, renderer.domElement, (code) => input.isDown(code));
   // Alleen in de dev-server: handvat voor debuggen/testen vanuit de console.
-  if (import.meta.env.DEV) Object.assign(window, { __overtake: { car, physics, world, circuit, camera, rig, freeCam, scene, TIRES, BRAKES, DRIVER_AIDS } });
+  if (import.meta.env.DEV) Object.assign(window, { __overtake: { input, haptics, car, physics, world, circuit, camera, rig, freeCam, scene, TIRES, BRAKES, DRIVER_AIDS } });
   const velocity = new Vector3();
   const chaseTarget = { position: car.renderPos, quaternion: car.renderQuat, velocity };
   const wheelContacts = () => car.curr.wheels.map((w) => (w.contact ? w.contactPoint : null));
@@ -260,6 +254,8 @@ async function main() {
   /** Online sessies (kwalificatie, race); pas na het laden, zie onder. */
   let race: RaceControl | null = null;
   let ghostLap: GhostLap | null = loadGhost(def.id);
+  // Opgenomen op een eerdere export met een ander nulpunt? Dan rijdt hij naast de baan: niet gebruiken.
+  if (ghostLap && circuit.timing && circuit.timing.center.distanceTo(new Vector3().fromArray(ghostLap.samples)) > 30) ghostLap = null;
   if (lapTimer) {
     lapTimer.onStart = () => recorder.begin();
     lapTimer.onCancel = () => recorder.cancel();
@@ -415,7 +411,7 @@ async function main() {
       postfx.setLook(lookOf(graphics));
     }, 150);
   };
-  const touch = new TouchControls(app, input, () => haptics.enabled);
+  const touch = new TouchControls(app, menu.toolbar, input, () => haptics.enabled);
   const lapHud = lapTimer ? new LapHud(app) : null;
   // Online: andere spelers in de lobby als auto's.
   // Botsbaar: elke andere auto is een kinematische body met dezelfde vorm als de eigen auto.
@@ -437,6 +433,8 @@ async function main() {
   let sendTimer = 0;
   /** Eigen stand naar de lobby (ook als het spel stilstaat: dan staat de auto stil). */
   let accumulator = 0;
+  /** Gas en rem zoals de auto ze krijgt (op een touchscreen draaien ze om in de achteruit). */
+  let driven = input.state;
   const sendNet = (frameDt: number, time: number) => {
     if (!net?.online) return;
     sendTimer += frameDt;
@@ -444,7 +442,7 @@ async function main() {
     sendTimer %= 1 / MULTIPLAYER.sendRate;
     recorder.snapshot(car.curr, physics.drs, netState);
     // De stand hoort bij het laatste physics-moment, iets vóór dit frame.
-    net.sendState(netState, input.state.brake, time - accumulator * 1000);
+    net.sendState(netState, driven.brake, time - accumulator * 1000);
   };
   if (import.meta.env.DEV) Object.assign(window, { __overtake: { ...(window as unknown as { __overtake: object }).__overtake, net, remotes, home, race, circuit, frameRate, refreshRate, renderer, contactShadow, fps, carSky: updateCarSky, drawFrame: () => postfx?.render() } });
   const hud = new Hud(app, physics.maxRPM, `${def.name} · wissel met ${CIRCUITS.map((_, i) => i + 1).join('/')}`);
@@ -529,6 +527,7 @@ async function main() {
       menu.sync();
     }
     if (input.consumePress('KeyG')) physics.gearbox.automatic = !physics.gearbox.automatic;
+    if (touch.active) physics.gearbox.automatic = true; // geen schakelknoppen op het scherm
     if (input.consumePress('KeyB')) DRIVER_AIDS.abs = !DRIVER_AIDS.abs;
     if (input.consumePress('KeyT')) DRIVER_AIDS.tractionControl = !DRIVER_AIDS.tractionControl;
     if (input.consumePress('KeyM')) engineAudio.setMuted(!engineAudio.settings.muted);
@@ -545,7 +544,8 @@ async function main() {
     if (planned > 0) remotes?.stepBodies(planned * dt);
     let steps = 0;
     while (accumulator >= dt && steps < MAX_SUBSTEPS_PER_FRAME) {
-      car.applyInput(race?.frozen ? { ...input.state, throttle: 0, brake: 1, handbrake: 0 } : input.state);
+      driven = touch.active && !race?.frozen ? car.pedalReverse(input.state) : input.state;
+      car.applyInput(race?.frozen ? { ...input.state, throttle: 0, brake: 1, handbrake: 0 } : driven);
       world.step();
       car.capture();
       lapTimer?.step(carPos.fromArray(car.curr.pos), dt, wheelsWorld(car.curr));
@@ -570,10 +570,10 @@ async function main() {
     updateCarSky(car.renderPos, frameDt);
     racingLine?.update(car.renderPos, car.curr.forwardSpeed);
     contactShadow.update(car.renderPos, car.renderQuat, wheelContacts());
-    carLights.update(input.state.brake);
+    carLights.update(driven.brake);
     engineAudio.update(car.curr.rpm, car.curr.throttle, car.curr.forwardSpeed);
-    haptics.update(car.curr, frameDt, { absActive: car.absActive, tcActive: car.tcActive, handbrake: input.state.handbrake, brake: input.state.brake });
-    touch.update(input.device, car.drsOpen, physics.gearbox.automatic);
+    haptics.update(car.curr, frameDt, { absActive: car.absActive, tcActive: car.tcActive, handbrake: driven.handbrake, brake: driven.brake });
+    touch.update(input.device, car.drsOpen);
     hud.update({
       speedKmh: car.speedKmh,
       rpm: car.curr.rpm,

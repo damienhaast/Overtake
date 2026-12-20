@@ -2,7 +2,7 @@ import { Box3, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3, type M
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { CircuitDef } from '../config';
 
-/** Hoogte van het wegdek boven de grondplaat (tegen z-fighting). */
+/** Hoogte van de onderkant van het circuit boven nul. */
 const ROAD_LIFT = 0.02;
 /** Anisotrope filtering voor de circuittexturen (wegdek onder een schuine hoek blijft scherp). */
 const ANISOTROPY = 8;
@@ -19,11 +19,8 @@ export interface Circuit {
   grid: { position: [number, number, number]; yaw: number }[];
   /** Start/finish voor de rondetimer, plus de middenlijn in rijrichting (begint bij de lijn). */
   timing: TrackTiming | null;
-  /**
-   * Botsvorm voor een 3D-circuit (hoogteverschil): alle driehoeken in wereld-space. null = vlak
-   * circuit, de auto rijdt dan op de vlakke vloer.
-   */
-  collision: CollisionPart[] | null;
+  /** Botsvorm: alle driehoeken in wereld-space. */
+  collision: CollisionPart[];
   dispose(): void;
 }
 
@@ -41,16 +38,12 @@ export interface TrackTiming {
 }
 
 /**
- * Laadt een circuit. Twee soorten GLB:
- *  - vlak (Array + Curve uit Blender, zonder texturen): de mesh krijgt één effen kleur en de
- *    physics rijdt op de vlakke vloer;
- *  - 3D (met hoogte, texturen en `overtake_path` in de extras van het wegdek): de materialen uit
- *    de GLB blijven, alle meshes worden de botsvorm en de start/finish komt uit de middenlijn.
- * In beide gevallen wordt het circuit rond (0, 0) gelegd met de onderkant net boven de grondplaat.
+ * Laadt een circuit uit Blender (hoogte, texturen en `overtake_path` in de extras van het wegdek):
+ * alle meshes worden de botsvorm en de start/finish komt uit de middenlijn. Het circuit wordt rond
+ * (0, 0) gelegd met de onderkant net boven nul.
  */
-export async function loadCircuit(def: CircuitDef, roadColor: number): Promise<Circuit> {
+export async function loadCircuit(def: CircuitDef): Promise<Circuit> {
   const gltf = await new GLTFLoader().loadAsync(def.url);
-  const material = new MeshStandardMaterial({ color: roadColor, roughness: 0.85, metalness: 0, name: 'Wegdek' });
   const root = new Group();
   root.name = `circuit:${def.id}`;
   root.add(gltf.scene);
@@ -59,23 +52,18 @@ export async function loadCircuit(def: CircuitDef, roadColor: number): Promise<C
   gltf.scene.traverse((o) => {
     if (!pathNode && Array.isArray(o.userData.overtake_path)) pathNode = o as Mesh;
   });
-  const is3d = pathNode !== null;
+  if (!pathNode) throw new Error(`${def.name}: overtake_path ontbreekt op het wegdek (exporteer uit Blender met custom properties)`);
 
   gltf.scene.traverse((o) => {
     const m = o as Mesh;
     if (!m.isMesh) return;
     m.receiveShadow = true;
-    if (is3d) {
-      for (const mat of ([] as Material[]).concat(m.material)) {
-        const sm = mat as MeshStandardMaterial;
-        for (const t of [sm.map, sm.normalMap, sm.roughnessMap, sm.metalnessMap] as (Texture | null)[]) {
-          if (t) t.anisotropy = ANISOTROPY;
-        }
+    for (const mat of ([] as Material[]).concat(m.material)) {
+      const sm = mat as MeshStandardMaterial;
+      for (const t of [sm.map, sm.normalMap, sm.roughnessMap, sm.metalnessMap] as (Texture | null)[]) {
+        if (t) t.anisotropy = ANISOTROPY;
       }
-      return;
     }
-    for (const mat of ([] as Material[]).concat(m.material)) mat.dispose();
-    m.material = material;
   });
 
   // Centreren in XZ, onderkant op ROAD_LIFT.
@@ -88,7 +76,7 @@ export async function loadCircuit(def: CircuitDef, roadColor: number): Promise<C
   const size = box.getSize(new Vector3());
   console.info(`[overtake] ${def.name}: ${size.x.toFixed(0)} × ${size.z.toFixed(0)} m`);
 
-  const line = pathNode ? lineFromPath(pathNode) : startLine(root);
+  const line = lineFromPath(pathNode);
   const scene = new Group();
   scene.add(root);
   if (line) scene.add(startLineMesh(line));
@@ -97,9 +85,9 @@ export async function loadCircuit(def: CircuitDef, roadColor: number): Promise<C
     def,
     root: scene,
     spawn: findSpawn(line),
-    grid: pathNode ? gridFromPath(pathNode) : [],
+    grid: gridFromPath(pathNode),
     timing: line,
-    collision: is3d ? collisionMesh(root) : null,
+    collision: collisionMesh(root),
     dispose() {
       const disposed = new Set<Material>();
       scene.traverse((o) => {
@@ -107,14 +95,13 @@ export async function loadCircuit(def: CircuitDef, roadColor: number): Promise<C
         if (!m.isMesh) return;
         m.geometry.dispose();
         for (const mat of ([] as Material[]).concat(m.material)) {
-          if (mat === material || disposed.has(mat)) continue;
+          if (disposed.has(mat)) continue;
           disposed.add(mat);
           const sm = mat as MeshStandardMaterial;
           for (const t of [sm.map, sm.normalMap, sm.roughnessMap, sm.metalnessMap]) t?.dispose();
           mat.dispose();
         }
       });
-      material.dispose();
     },
   };
 }
@@ -253,49 +240,7 @@ const POLE_BEHIND_LINE = 10;
 /** Hoogte boven het wegdek waarop de auto start / reset (m). Was 0,3: dan viel hij zichtbaar. */
 const SPAWN_LIFT = 0.03;
 
-/**
- * De circuits komen uit Blender als Array + Curve: de vertices lopen in rijrichting langs de baan,
- * steeds een paar (linker- en rechterrand). Het begin van de curve is de start/finish-lijn (bij
- * beide circuits halverwege het rechte stuk langs de pits); de rijrichting is de volgorde van de
- * mesh (tegen de klok in, zoals de echte races).
- */
-function startLine(root: Group) {
-  let mesh: Mesh | null = null;
-  root.traverse((o) => {
-    if (!mesh && (o as Mesh).isMesh) mesh = o as Mesh;
-  });
-  if (!mesh) return null;
-  const m = mesh as Mesh;
-  const p = m.geometry.attributes.position;
-  const at = (i: number) => new Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
-  const mean = (from: number, to: number) => {
-    const c = new Vector3();
-    for (let i = from; i < to; i++) c.add(at(i));
-    return c.divideScalar(to - from);
-  };
-  const left = at(0), right = at(1);
-  const center = left.clone().add(right).multiplyScalar(0.5);
-  // richting: van het begin naar ~10 m verder (gemiddelde van beide randen)
-  const ahead = mean(Math.min(20, p.count - 10), Math.min(30, p.count));
-  const forward = ahead.sub(mean(0, 4)).setY(0).normalize();
-  // Middenlijn: opeenvolgende randparen. Op de naden van de Array staan dubbele vertices, waardoor
-  // de paren verspringen; daarom alleen paren tellen die echt dwars over de baan liggen.
-  const width = left.distanceTo(right);
-  const path: Vector3[] = [];
-  for (let i = 0; i + 1 < p.count; ) {
-    const a = at(i), b = at(i + 1);
-    if (Math.abs(a.distanceTo(b) - width) > 0.5) {
-      i++;
-      continue;
-    }
-    const mid = a.add(b).multiplyScalar(0.5);
-    if (!path.length || mid.distanceTo(path[path.length - 1]) > 0.5) path.push(mid);
-    i += 2;
-  }
-  return { center, forward, width, path, widths: path.map(() => width) };
-}
-
-function findSpawn(line: ReturnType<typeof startLine>): Circuit['spawn'] {
+function findSpawn(line: TrackTiming | null): Circuit['spawn'] {
   if (!line) return { position: [0, 0.5, 0], yaw: 0 };
   const pos = line.center.clone().addScaledVector(line.forward, -POLE_BEHIND_LINE);
   // Oorsprong van de auto = onderkant wielen; 3 cm erboven valt hij vrijwel direct op zijn wielen.
@@ -303,7 +248,7 @@ function findSpawn(line: ReturnType<typeof startLine>): Circuit['spawn'] {
 }
 
 /** Witte start/finish-streep dwars over de baan. */
-function startLineMesh(line: NonNullable<ReturnType<typeof startLine>>) {
+function startLineMesh(line: TrackTiming) {
   const geo = new PlaneGeometry(line.width, 1.2);
   geo.rotateX(-Math.PI / 2);
   const mat = new MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });

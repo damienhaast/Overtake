@@ -4,8 +4,6 @@ import {
   DirectionalLight,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
-  PlaneGeometry,
   PMREMGenerator,
   Scene,
   Vector3,
@@ -62,14 +60,6 @@ export function createStage(
   // ---- Luchtperspectief (haze): verre dingen lossen op in de horizon ----
   const haze = createHaze(scene);
 
-  // ---- Grondplaat (gras) ----
-  const groundGeo = new PlaneGeometry(STAGE.groundHalfSize * 2, STAGE.groundHalfSize * 2);
-  groundGeo.rotateX(-Math.PI / 2);
-  const groundMat = new MeshStandardMaterial({ color: STAGE.groundColor, roughness: 0.95, metalness: 0 });
-  const ground = new Mesh(groundGeo, groundMat);
-  ground.name = 'ground';
-  ground.receiveShadow = true;
-
   // ---- Zon ----
   const sun = new DirectionalLight(0xffffff, SUN.intensity);
   // Schaduwkaart strak om de auto. Een schaduw ligt vanuit de zon gezien precies achter zijn werper,
@@ -88,7 +78,7 @@ export function createStage(
   const circuitShadow = night ? null : createCircuitShadow(renderer, scene, circuitRoot);
   const sunColor = uniform(new Color());
   if (circuitShadow) (sun as unknown as { colorNode: unknown }).colorNode = circuitShadow.node.mul(sunColor);
-  scene.add(ground, sun, sun.target);
+  scene.add(sun, sun.target);
 
   // ---- Omgevingslicht: de lucht (zonder zonneschijf, die doet het directe licht) boven een
   //      grondschijf die het zonlicht terugkaatst. Opnieuw gebakken als de zon verplaatst. ----
@@ -276,8 +266,6 @@ export function createStage(
       envSky.material.dispose();
       bounceGeo.dispose();
       bounceMat.dispose();
-      groundGeo.dispose();
-      groundMat.dispose();
       sun.shadow.dispose();
       sun.dispose();
     },

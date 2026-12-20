@@ -4,9 +4,11 @@
  *  - /assets/* (JS/CSS met een hash in de naam): uit de cache, nooit opnieuw nodig;
  *  - al het andere (pagina, modellen, lucht): eerst het netwerk (altijd de nieuwste versie, en
  *    .gltf + .bin van dezelfde export), de cache alleen als het netwerk er niet is.
+ *  - de iconen van Flaticon: uit de cache.
  * Andere sites (lobbyserver) en WebSockets gaan er niet doorheen.
  */
 const CACHE = 'overtake-v1';
+const ICONS = 'https://cdn-uicons.flaticon.com';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
@@ -21,7 +23,10 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (req.method !== 'GET') return;
+  // Iconen (vaste versie in de URL): één keer ophalen, daarna ook zonder netwerk.
+  if (url.origin === ICONS) return e.respondWith(cacheFirst(req));
+  if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/assets/')) e.respondWith(cacheFirst(req));
   else e.respondWith(networkFirst(req, req.mode === 'navigate'));
 });
